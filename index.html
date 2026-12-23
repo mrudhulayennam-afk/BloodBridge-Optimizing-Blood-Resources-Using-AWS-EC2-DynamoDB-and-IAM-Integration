@@ -1,0 +1,756 @@
+{% extends "base.html" %}
+{% block title %}BloodBridge by Cloud Titans — Hospital Blood Resource Platform{% endblock %}
+
+{% block content %}
+<!-- Hero Introduction -->
+<section class="hero">
+  <div class="container hero-grid">
+    <div>
+      <div class="hero-badges">
+        <span class="hero-badge">Cloud Titans · AWS Healthcare Cloud</span>
+        <span class="hero-badge crimson">● 24/7 Emergency Blood Network</span>
+      </div>
+      <h1>Trusted Hospital Coordination for <span class="highlight">Safe, Fast</span> Blood Access.</h1>
+      <p class="lead">
+        <strong>BloodBridge</strong> connects blood banks, verified donors, and hospitals in one secure clinical portal.
+        Built on <strong>Flask, Amazon EC2, DynamoDB, IAM Instance Profiles, and SNS</strong>, it replaces manual phone coordination
+        with live compatibility matching, expiry monitoring, and instant emergency alerts.
+      </p>
+      <div class="hero-ctas">
+        {% if current_user %}
+          <a href="{{ url_for('dashboard_page') }}" class="btn btn-medical btn-lg">Open Command Dashboard</a>
+          <a href="{{ url_for('requests_page') }}" class="btn btn-primary btn-lg">Manage Blood Requests</a>
+        {% else %}
+          <a href="{{ url_for('register_page') }}" class="btn btn-primary btn-lg">Register Donor / Hospital</a>
+          <a href="{{ url_for('login_page') }}" class="btn btn-medical btn-lg">Sign In to Portal</a>
+        {% endif %}
+        <a href="#blood-inventory" class="btn btn-secondary btn-lg">Live Blood Stock</a>
+      </div>
+
+      <div class="hero-stats" id="hero-stats">
+        <div class="hero-stat"><strong id="stat-units">—</strong><span>Available Units</span></div>
+        <div class="hero-stat"><strong id="stat-donors">—</strong><span>Registered Donors</span></div>
+        <div class="hero-stat"><strong id="stat-emergencies">—</strong><span>Critical Alerts</span></div>
+        <div class="hero-stat"><strong id="stat-fulfilled">—</strong><span>Fulfilled Requests</span></div>
+      </div>
+    </div>
+
+    <div class="hero-visual">
+      <img src="{{ url_for('static', filename='images/hero-bloodbridge.jpg') }}"
+           alt="BloodBridge by Cloud Titans hospital blood bank and AWS coordination illustration"
+           onerror="this.style.display='none'; this.parentElement.style.minHeight='280px'; this.parentElement.style.background='linear-gradient(135deg,#edf5ff,#fff1f3)';" />
+      <div class="hero-float-card">
+        <div>
+          <strong style="display:block;">Smart ABO/Rh Matching + SNS Dispatch</strong>
+          <span style="color:#dbeafe;">FIFO batch allocation, 56-day donor rules &amp; IAM security</span>
+        </div>
+        <span class="badge badge-aws" style="background:rgba(13,148,136,0.28);color:#99f6e4;border-color:rgba(153,246,228,0.4);">
+          {% if system_mode == 'aws' %}AWS Live{% else %}Local Demo{% endif %}
+        </span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Quick-Jump Section Bar -->
+<nav class="section-jump-bar" aria-label="Home Page Sections">
+  <div class="container">
+    <div class="jump-pills">
+      <span class="jump-label">Jump to:</span>
+      <a href="#admin" class="jump-pill active"><span class="pill-dot" style="background:var(--med-blue);"></span>Admin</a>
+      <a href="#donors" class="jump-pill"><span class="pill-dot" style="background:var(--teal);"></span>Donors</a>
+      <a href="#recipients" class="jump-pill"><span class="pill-dot" style="background:var(--indigo);"></span>Recipients</a>
+      <a href="#blood-requests" class="jump-pill"><span class="pill-dot" style="background:var(--crimson);"></span>Blood Requests</a>
+      <a href="#blood-inventory" class="jump-pill"><span class="pill-dot" style="background:var(--navy);"></span>Blood Inventory</a>
+    </div>
+  </div>
+</nav>
+
+<!-- 1. ADMIN SECTION -->
+<section class="home-section alt" id="admin">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <span class="section-tag admin">01 · Admin Command Center</span>
+        <h2 class="page-title">Hospital &amp; Blood Bank Administration</h2>
+        <p class="page-subtitle">Centralized control over inventory vaults, donor verification, FIFO request fulfillment, CSV reporting, and Amazon SNS alert broadcasts.</p>
+      </div>
+      <div class="header-actions">
+        {% if current_user and current_user.role == 'admin' %}
+          <button type="button" class="btn btn-teal" id="home-admin-scan">Run Stock &amp; Expiry Scan</button>
+          <a href="{{ url_for('dashboard_page') }}" class="btn btn-medical">Open Admin Dashboard →</a>
+        {% else %}
+          <a href="{{ url_for('login_page') }}" class="btn btn-medical">Sign In as Admin →</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div id="home-admin-feedback"></div>
+
+    <div class="grid-main-side">
+      <div class="card elevated card-accent-top-blue">
+        <div class="card-body">
+          <h3 class="card-title" style="margin-bottom:14px;">Administrative Capabilities</h3>
+          <ul class="check-list">
+            <li><span class="check-icon blue">✓</span><div><strong>Blood Inventory Control:</strong> Add, edit, reserve, expire, and audit blood component batches with automated 7-day expiry prioritization.</div></li>
+            <li><span class="check-icon blue">✓</span><div><strong>Donor Verification &amp; Records:</strong> Review newly registered donors, verify screening status, and log completed donations straight into stock.</div></li>
+            <li><span class="check-icon blue">✓</span><div><strong>FIFO Request Fulfillment:</strong> Match hospital requests against compatible inventory batches (exact group + soonest expiry first) and deduct units automatically.</div></li>
+            <li><span class="check-icon blue">✓</span><div><strong>SNS Emergency Dispatch:</strong> Trigger low-stock scans or send targeted blood group appeals to subscribed hospital teams and donors.</div></li>
+          </ul>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;">
+            <a href="{{ url_for('inventory_page') }}" class="btn btn-secondary btn-sm">Open Inventory Vault</a>
+            <a href="{% if current_user %}{{ url_for('donors_page') }}{% else %}{{ url_for('login_page') }}?next=/donors{% endif %}" class="btn btn-secondary btn-sm">Verify Donors</a>
+            <a href="{% if current_user %}{{ url_for('notifications_page') }}{% else %}{{ url_for('login_page') }}?next=/notifications{% endif %}" class="btn btn-secondary btn-sm">SNS Alert Center</a>
+            {% if current_user and current_user.role == 'admin' %}
+              <a href="/api/export/inventory" class="btn btn-secondary btn-sm">Export Inventory CSV</a>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+
+      <div class="card elevated card-accent-top-navy">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Live AWS &amp; System Status</h3>
+            <p class="card-subtitle">Cloud Titans infrastructure monitor</p>
+          </div>
+          <span class="badge {% if system_mode == 'aws' %}badge-aws{% else %}badge-simulated{% endif %}" id="home-sys-badge">
+            {% if system_mode == 'aws' %}AWS Connected{% else %}Local Demo{% endif %}
+          </span>
+        </div>
+        <div class="card-body" id="home-sys-status" style="font-size:0.85rem;display:flex;flex-direction:column;gap:9px;">
+          <div class="empty-state" style="padding:18px;"><span class="spinner"></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 2. DONORS SECTION -->
+<section class="home-section teal-tint" id="donors">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <span class="section-tag donor">02 · Volunteer Donors</span>
+        <h2 class="page-title">Donate Safely &amp; Save Lives</h2>
+        <p class="page-subtitle">Check your donation eligibility instantly, register as a verified donor, and respond to compatible emergency blood appeals.</p>
+      </div>
+      <div class="header-actions">
+        {% if current_user and current_user.role == 'donor' %}
+          <a href="{{ url_for('donors_page') }}" class="btn btn-teal">Open Donor Registry</a>
+          <a href="{{ url_for('requests_page') }}" class="btn btn-primary">View Compatible Appeals</a>
+        {% else %}
+          <a href="{{ url_for('register_page') }}" class="btn btn-teal">Register as Donor</a>
+          <a href="{{ url_for('login_page') }}?next=/donors" class="btn btn-secondary">Donor Sign In</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card elevated card-accent-top-teal">
+        <div class="card-body">
+          <h3 class="card-title" style="margin-bottom:12px;">Why Donors Trust BloodBridge</h3>
+          <ul class="check-list">
+            <li><span class="check-icon">✓</span><div><strong>Automatic 56-Day Eligibility Tracking:</strong> Never guess when you can donate whole blood again — your countdown updates automatically.</div></li>
+            <li><span class="check-icon">✓</span><div><strong>Privacy-First Contact Protection:</strong> Your phone and address are shielded from public listings and only used during verified admin dispatch.</div></li>
+            <li><span class="check-icon">✓</span><div><strong>Smart Appeal Matching:</strong> See emergency requests strictly compatible with your ABO/Rh blood group and volunteer in one click.</div></li>
+          </ul>
+          <div class="step-row">
+            <div class="step-box">
+              <div class="step-num" style="background:var(--teal);">1</div>
+              <h4>Register</h4>
+              <p>Create your donor profile with blood group &amp; city.</p>
+            </div>
+            <div class="step-box">
+              <div class="step-num" style="background:var(--teal);">2</div>
+              <h4>Verify</h4>
+              <p>Blood bank admin confirms your screening record.</p>
+            </div>
+            <div class="step-box">
+              <div class="step-num" style="background:var(--teal);">3</div>
+              <h4>Donate</h4>
+              <p>Pledge slots or respond to compatible alerts.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card elevated card-accent-top-teal">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Quick Donor Eligibility Checker</h3>
+            <p class="card-subtitle">Instant validation against age, weight &amp; 56-day rules</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="home-elig-feedback"></div>
+          <form id="home-elig-form" novalidate>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="he-age">Age (years)<span class="req">*</span></label>
+                <input type="number" id="he-age" min="18" max="65" required placeholder="e.g., 26" value="26" />
+              </div>
+              <div class="form-group">
+                <label for="he-weight">Weight (kg)<span class="req">*</span></label>
+                <input type="number" id="he-weight" min="50" max="200" step="0.5" required placeholder="e.g., 62" value="62" />
+              </div>
+              <div class="form-group">
+                <label for="he-group">Blood Group</label>
+                <select id="he-group">
+                  {% for bg in blood_groups %}<option value="{{ bg }}">{{ bg }}</option>{% endfor %}
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="he-last">Last Whole Blood Donation</label>
+                <input type="date" id="he-last" />
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">
+              <button type="submit" class="btn btn-teal">Check Eligibility</button>
+              <button type="reset" class="btn btn-secondary" id="he-reset">Reset</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. RECIPIENTS & HOSPITALS SECTION -->
+<section class="home-section alt" id="recipients">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <span class="section-tag recipient">03 · Recipients &amp; Hospitals</span>
+        <h2 class="page-title">Instant Compatibility &amp; Request Tracking</h2>
+        <p class="page-subtitle">Hospitals and patients can verify compatible donor groups against live inventory before submitting urgent blood requests.</p>
+      </div>
+      <div class="header-actions">
+        {% if current_user and current_user.role in ('recipient', 'admin') %}
+          <a href="{{ url_for('requests_page') }}?new=1" class="btn btn-medical">+ Submit New Request</a>
+        {% else %}
+          <a href="{{ url_for('register_page') }}" class="btn btn-medical">Register Hospital / Recipient</a>
+          <a href="{{ url_for('login_page') }}?next=/requests" class="btn btn-secondary">Recipient Sign In</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="grid-side-main">
+      <div class="card elevated card-accent-top-indigo">
+        <div class="card-body">
+          <h3 class="card-title" style="margin-bottom:12px;">Built for Clinical Care Teams</h3>
+          <ul class="check-list">
+            <li><span class="check-icon blue">✓</span><div><strong>Live Stock Visibility:</strong> Check ready units across all 8 ABO/Rh groups before dispatching ambulances or scheduling surgery.</div></li>
+            <li><span class="check-icon blue">✓</span><div><strong>Priority Escalation:</strong> Mark requests as <em>Critical</em> or <em>Urgent</em> to immediately trigger SNS alerts to blood bank coordinators and compatible donors.</div></li>
+            <li><span class="check-icon blue">✓</span><div><strong>End-to-End Status Tracking:</strong> Follow every request clearly through <code>pending → approved → fulfilled</code> (or cancelled).</div></li>
+          </ul>
+          <div style="margin-top:18px;padding:14px;border-radius:10px;background:var(--indigo-light);border:1px solid var(--indigo-border);font-size:0.84rem;color:#312e81;">
+            <strong>Universal Clinical Note:</strong> <code>O-</code> is the universal red blood cell donor for emergencies; <code>AB+</code> can receive RBCs from all 8 blood groups.
+          </div>
+        </div>
+      </div>
+
+      <div class="card elevated card-accent-top-indigo">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Live Blood Compatibility Finder</h3>
+            <p class="card-subtitle">Select a recipient blood group to see compatible donors &amp; live ready stock</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="group-selector" id="compat-selector" role="group" aria-label="Select recipient blood group">
+            {% for bg in blood_groups %}
+              <button type="button" class="group-btn {% if bg == 'O-' %}active{% endif %}" data-bg="{{ bg }}">{{ bg }}</button>
+            {% endfor %}
+          </div>
+          <div id="compat-finder-summary" style="margin-top:16px;font-size:0.88rem;color:var(--text-muted);">
+            <span class="spinner"></span> Loading live compatibility &amp; inventory...
+          </div>
+          <div class="compat-result-grid" id="compat-finder-grid"></div>
+          <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
+            <a href="#blood-requests" class="btn btn-primary btn-sm">Request This Blood Group →</a>
+            <a href="{{ url_for('inventory_page') }}" class="btn btn-secondary btn-sm">Full Compatibility Matrix</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. BLOOD REQUESTS SECTION -->
+<section class="home-section danger-tint" id="blood-requests">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <span class="section-tag requests">04 · Blood Requests</span>
+        <h2 class="page-title">Active Emergency &amp; Urgent Requests</h2>
+        <p class="page-subtitle">Live hospital appeals prioritized by clinical urgency. Filter requests below or submit a new blood request directly.</p>
+      </div>
+      <div class="header-actions">
+        <a href="{% if current_user %}{{ url_for('requests_page') }}{% else %}{{ url_for('login_page') }}?next=/requests{% endif %}" class="btn btn-primary">Open Full Requests Hub →</a>
+      </div>
+    </div>
+
+    <div class="grid-main-side">
+      <div class="card elevated card-accent-top-crimson">
+        <div class="filter-bar" style="justify-content:space-between;">
+          <div class="tabs" id="home-req-tabs">
+            <button type="button" class="tab-btn active" data-urgency="">All</button>
+            <button type="button" class="tab-btn" data-urgency="critical">Critical</button>
+            <button type="button" class="tab-btn" data-urgency="urgent">Urgent</button>
+            <button type="button" class="tab-btn" data-urgency="standard">Standard</button>
+          </div>
+          <input type="search" id="home-req-search" placeholder="Search hospital, city, group..." style="min-width:190px;" />
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Request</th>
+                <th>Group</th>
+                <th>Hospital &amp; City</th>
+                <th>Units</th>
+                <th>Urgency</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="public-requests-tbody">
+              <tr><td colspan="7" class="empty-state"><span class="spinner"></span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card elevated card-accent-top-crimson">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Submit Quick Blood Request</h3>
+            <p class="card-subtitle">
+              {% if current_user and current_user.role in ('admin', 'recipient') %}
+                Submits directly to the live BloodBridge queue &amp; SNS alerts
+              {% else %}
+                Validated request form — sign in as Hospital/Admin to submit live
+              {% endif %}
+            </p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="home-req-feedback">
+            {% if not current_user %}
+              <div class="inline-feedback info">
+                <div><strong>Hospital Login Required:</strong> You can fill and validate here, or <a href="{{ url_for('login_page') }}?next=/requests" style="text-decoration:underline;font-weight:800;">sign in with the Hospital demo account</a> to submit live.</div>
+              </div>
+            {% elif current_user.role == 'donor' %}
+              <div class="inline-feedback warning">
+                <div><strong>Donor Account Active:</strong> Donors can volunteer for compatible requests using the table button. Switch to a Hospital or Admin account to create requests.</div>
+              </div>
+            {% endif %}
+          </div>
+          <form id="home-req-form" novalidate>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="hr-patient">Patient Name<span class="req">*</span></label>
+                <input type="text" id="hr-patient" required minlength="2" placeholder="Full patient name" />
+              </div>
+              <div class="form-group">
+                <label for="hr-phone">Contact Phone<span class="req">*</span></label>
+                <input type="tel" id="hr-phone" required placeholder="+91 98765 43210" value="{{ current_user.phone if current_user else '' }}" />
+              </div>
+              <div class="form-group">
+                <label for="hr-bg">Blood Group<span class="req">*</span></label>
+                <select id="hr-bg" required>{% for bg in blood_groups %}<option value="{{ bg }}">{{ bg }}</option>{% endfor %}</select>
+              </div>
+              <div class="form-group">
+                <label for="hr-comp">Component<span class="req">*</span></label>
+                <select id="hr-comp" required>{% for c in components %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+              </div>
+              <div class="form-group">
+                <label for="hr-units">Units Needed<span class="req">*</span></label>
+                <input type="number" id="hr-units" min="1" max="50" value="2" required />
+              </div>
+              <div class="form-group">
+                <label for="hr-urgency">Urgency<span class="req">*</span></label>
+                <select id="hr-urgency" required>
+                  <option value="critical">Critical</option>
+                  <option value="urgent" selected>Urgent</option>
+                  <option value="standard">Standard</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="hr-hospital">Hospital Name<span class="req">*</span></label>
+                <input type="text" id="hr-hospital" required minlength="2" placeholder="Hospital / Clinic name" value="{{ current_user.organization if current_user else '' }}" />
+              </div>
+              <div class="form-group">
+                <label for="hr-city">City<span class="req">*</span></label>
+                <input type="text" id="hr-city" required placeholder="Bengaluru" value="{{ current_user.city if current_user else '' }}" />
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;margin-top:16px;" id="hr-submit-btn">
+              {% if current_user and current_user.role in ('admin', 'recipient') %}Submit Blood Request{% else %}Validate &amp; Continue to Sign In{% endif %}
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. BLOOD INVENTORY SECTION -->
+<section class="home-section alt" id="blood-inventory">
+  <div class="container">
+    <div class="section-header">
+      <div>
+        <span class="section-tag inventory">05 · Blood Inventory</span>
+        <h2 class="page-title">Live ABO / Rh Blood Stock Levels</h2>
+        <p class="page-subtitle">Real-time available units synced with DynamoDB / local persistent storage, with automatic low-stock threshold alerts.</p>
+      </div>
+      <div class="header-actions">
+        <div class="tabs" id="home-inv-tabs">
+          <button type="button" class="tab-btn active" data-filter="all">All 8 Groups</button>
+          <button type="button" class="tab-btn" data-filter="low">Low &amp; Critical</button>
+          <button type="button" class="tab-btn" data-filter="healthy">Healthy</button>
+        </div>
+        <a href="{{ url_for('inventory_page') }}" class="btn btn-medical">Open Full Inventory Vault →</a>
+      </div>
+    </div>
+
+    <div id="home-inv-banner"></div>
+
+    <div class="blood-grid" id="public-blood-grid">
+      <div class="empty-state" style="grid-column:1/-1;"><span class="spinner"></span></div>
+    </div>
+
+    <div class="comp-grid" id="home-comp-grid"></div>
+  </div>
+</section>
+
+<!-- AWS Cloud Architecture Strip -->
+<section class="home-section tinted" style="border-bottom:none;">
+  <div class="container">
+    <div style="text-align:center;max-width:680px;margin:0 auto 28px;">
+      <div class="page-eyebrow">Cloud Titans Architecture</div>
+      <h2 class="page-title" style="font-size:1.65rem;">Enterprise-Ready AWS Integration</h2>
+      <p class="page-subtitle" style="margin:6px auto 0;">Designed with least-privilege IAM, zero hardcoded credentials, and persistent dual-mode operation.</p>
+    </div>
+    <div class="grid-4">
+      <div class="arch-card">
+        <div class="arch-icon" style="background:#fff7ed;color:#c2410c;">EC2</div>
+        <h3>Amazon EC2</h3>
+        <p>Hosts Flask via Gunicorn &amp; Nginx reverse proxy with health monitoring at <code>/api/health</code>.</p>
+      </div>
+      <div class="arch-card">
+        <div class="arch-icon" style="background:#edf5ff;color:#0b63ce;">DDB</div>
+        <h3>Amazon DynamoDB</h3>
+        <p>6 dedicated NoSQL tables storing users, donors, inventory, requests, donations, and SNS logs.</p>
+      </div>
+      <div class="arch-card">
+        <div class="arch-icon" style="background:#effcfa;color:#0f766e;">IAM</div>
+        <h3>IAM Instance Profile</h3>
+        <p>Boto3 authenticates through the default credential provider chain — zero hardcoded AWS keys.</p>
+      </div>
+      <div class="arch-card">
+        <div class="arch-icon" style="background:#fff1f3;color:#be123c;">SNS</div>
+        <h3>Amazon SNS</h3>
+        <p>Automated alerts for critical requests, low inventory, expiry scans, and donor confirmations.</p>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const HOME_USER_ROLE = {{ (current_user.role if current_user else '')|tojson }};
+let homeRequestsData = [];
+let homeInvGroups = [];
+let homeCompatData = null;
+let selectedUrgency = '';
+let selectedInvFilter = 'all';
+
+function renderHomeRequests() {
+  const tbody = document.getElementById('public-requests-tbody');
+  const q = (document.getElementById('home-req-search').value || '').trim().toLowerCase();
+  const filtered = homeRequestsData.filter((r) => {
+    if (selectedUrgency && r.urgency !== selectedUrgency) return false;
+    if (q) {
+      const hay = `${r.request_id} ${r.hospital_name} ${r.city} ${r.blood_group} ${r.component}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="empty-state"><strong>No matching requests</strong>Adjust your urgency filter or search text.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((r) => `
+    <tr>
+      <td><strong class="mono">${BloodBridge.esc(r.request_id)}</strong><div style="font-size:0.75rem;color:var(--text-soft);">${BloodBridge.esc(r.component)}</div></td>
+      <td><span class="bg-badge">${BloodBridge.esc(r.blood_group)}</span></td>
+      <td><strong>${BloodBridge.esc(r.hospital_name)}</strong><div style="font-size:0.75rem;color:var(--text-soft);">${BloodBridge.esc(r.city)}</div></td>
+      <td><strong>${r.units_requested}</strong> u</td>
+      <td>${BloodBridge.statusBadge(r.urgency)}</td>
+      <td>${BloodBridge.statusBadge(r.status)}</td>
+      <td>
+        <a href="${HOME_USER_ROLE ? '/requests' : '/login?next=/requests'}" class="btn btn-secondary btn-sm">
+          ${HOME_USER_ROLE === 'donor' ? 'Volunteer' : 'Open'}
+        </a>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function renderHomeInventory() {
+  const filtered = homeInvGroups.filter((g) => {
+    if (selectedInvFilter === 'low') return g.status === 'low' || g.status === 'critical';
+    if (selectedInvFilter === 'healthy') return g.status === 'healthy';
+    return true;
+  });
+  BloodBridge.renderBloodTiles('public-blood-grid', filtered);
+}
+
+function renderCompatFinder(recipientGroup) {
+  if (!homeCompatData) return;
+  const donors = homeCompatData.can_receive_from[recipientGroup] || [];
+  const stockMap = {};
+  homeInvGroups.forEach((g) => { stockMap[g.blood_group] = g.available_units; });
+  const totalCompatUnits = donors.reduce((sum, bg) => sum + (stockMap[bg] || 0), 0);
+
+  document.getElementById('compat-finder-summary').innerHTML = `
+    Recipient <span class="bg-badge">${BloodBridge.esc(recipientGroup)}</span> can safely receive RBC/Whole Blood from
+    <strong>${donors.length}</strong> donor group${donors.length === 1 ? '' : 's'} —
+    <strong style="color:var(--teal-dark);">${totalCompatUnits} compatible unit${totalCompatUnits === 1 ? '' : 's'} ready now</strong>.
+  `;
+  document.getElementById('compat-finder-grid').innerHTML = donors.map((bg) => `
+    <div class="compat-mini-card">
+      <strong>${BloodBridge.esc(bg)}</strong>
+      <span>${stockMap[bg] ?? 0} units ready</span>
+    </div>
+  `).join('');
+}
+
+async function loadHomeData() {
+  try {
+    const [overview, sys, compat] = await Promise.all([
+      BloodBridge.api('/api/public/overview'),
+      BloodBridge.api('/api/system/status'),
+      BloodBridge.api('/api/inventory/compatibility'),
+    ]);
+
+    document.getElementById('stat-units').textContent = overview.stats.total_available_units;
+    document.getElementById('stat-donors').textContent = overview.stats.registered_donors;
+    document.getElementById('stat-emergencies').textContent = overview.stats.active_emergencies;
+    document.getElementById('stat-fulfilled').textContent = overview.stats.fulfilled_requests;
+
+    homeRequestsData = overview.active_requests || [];
+    homeInvGroups = overview.inventory_groups || [];
+    homeCompatData = compat;
+
+    renderHomeRequests();
+    renderHomeInventory();
+    renderCompatFinder(document.querySelector('#compat-selector .group-btn.active')?.dataset.bg || 'O-');
+
+    // Low stock banner
+    const invBanner = document.getElementById('home-inv-banner');
+    if (overview.low_stock_groups && overview.low_stock_groups.length) {
+      invBanner.innerHTML = `
+        <div class="banner warning">
+          <div><strong>Low Stock Alert:</strong> Blood groups <strong>${overview.low_stock_groups.join(', ')}</strong> are currently below the safety threshold.</div>
+          <a href="${HOME_USER_ROLE === 'admin' ? '/notifications' : '#donors'}" class="btn btn-primary btn-sm">
+            ${HOME_USER_ROLE === 'admin' ? 'Dispatch SNS Appeal' : 'Donate / Check Eligibility'}
+          </a>
+        </div>
+      `;
+    } else {
+      invBanner.innerHTML = '';
+    }
+
+    // Component totals
+    const compTotals = { 'Whole Blood': 0, 'Packed RBC': 0, 'Platelets': 0, 'Plasma': 0 };
+    homeInvGroups.forEach((g) => {
+      Object.entries(g.components || {}).forEach(([k, v]) => {
+        compTotals[k] = (compTotals[k] || 0) + v;
+      });
+    });
+    document.getElementById('home-comp-grid').innerHTML = Object.entries(compTotals).map(([name, val]) => `
+      <div class="comp-card">
+        <strong>${BloodBridge.esc(name)}</strong>
+        <span class="comp-val">${val} <small style="font-size:0.7rem;color:var(--text-soft);font-weight:600;">u</small></span>
+      </div>
+    `).join('');
+
+    // System status panel (Admin section)
+    document.getElementById('home-sys-status').innerHTML = `
+      <div><strong>Active Backend:</strong> <span class="mono">${BloodBridge.esc(sys.mode.toUpperCase())}</span></div>
+      <div><strong>AWS Region:</strong> <span class="mono">${BloodBridge.esc(sys.region)}</span></div>
+      <div><strong>Auth Method:</strong> ${BloodBridge.esc(sys.auth_method)}</div>
+      <div><strong>DynamoDB Tables:</strong> <span class="mono">${Object.keys(sys.tables || {}).length} configured</span></div>
+      <div><strong>SNS Channel:</strong> ${sys.sns_configured ? '<span class="badge badge-aws">Live SNS</span>' : '<span class="badge badge-simulated">Local Simulation</span>'}</div>
+      <div style="padding:10px 12px;border-radius:8px;background:var(--surface-alt);color:var(--text-muted);font-size:0.79rem;margin-top:4px;">
+        ${BloodBridge.esc(sys.init_reason)}
+      </div>
+    `;
+  } catch (err) {
+    BloodBridge.toast(err.message, 'error');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadHomeData();
+
+  // Admin quick scan
+  const scanBtn = document.getElementById('home-admin-scan');
+  if (scanBtn) {
+    scanBtn.addEventListener('click', async () => {
+      scanBtn.disabled = true;
+      try {
+        const res = await BloodBridge.api('/api/notifications/check-alerts', { method: 'POST' });
+        BloodBridge.showFeedback('home-admin-feedback', res.message, 'success');
+        BloodBridge.toast(res.message);
+      } catch (err) {
+        BloodBridge.showFeedback('home-admin-feedback', err.message, 'error');
+        BloodBridge.toast(err.message, 'error');
+      } finally {
+        scanBtn.disabled = false;
+      }
+    });
+  }
+
+  // Donor quick eligibility checker
+  const eligForm = document.getElementById('home-elig-form');
+  eligForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!BloodBridge.validateForm(eligForm, 'home-elig-feedback')) return;
+
+    const age = Number(document.getElementById('he-age').value);
+    const weight = Number(document.getElementById('he-weight').value);
+    const group = document.getElementById('he-group').value;
+    const lastStr = document.getElementById('he-last').value;
+
+    const reasons = [];
+    if (lastStr) {
+      const lastDate = new Date(`${lastStr}T00:00:00`);
+      const diffDays = Math.floor((Date.now() - lastDate.getTime()) / 86400000);
+      if (diffDays < 0) {
+        BloodBridge.setFieldError(document.getElementById('he-last'), 'Last donation date cannot be in the future.');
+        BloodBridge.showFeedback('home-elig-feedback', 'Please choose a valid past donation date.', 'error');
+        return;
+      }
+      if (diffDays < 56) {
+        reasons.push(`Whole blood 56-day resting interval is active (${56 - diffDays} day(s) remaining).`);
+      }
+    }
+
+    if (reasons.length) {
+      BloodBridge.showFeedback('home-elig-feedback', `Not eligible today (${group}): ${reasons.join(' ')}`, 'warning');
+    } else {
+      BloodBridge.showFeedback(
+        'home-elig-feedback',
+        `Eligible to donate (${group})! Age ${age} yrs & weight ${weight} kg meet clinical criteria. Register or pledge a slot now.`,
+        'success',
+      );
+    }
+  });
+  document.getElementById('he-reset').addEventListener('click', () => {
+    BloodBridge.clearFormErrors(eligForm);
+    BloodBridge.showFeedback('home-elig-feedback', '', 'info');
+  });
+
+  // Compatibility selector
+  document.querySelectorAll('#compat-selector .group-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#compat-selector .group-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderCompatFinder(btn.dataset.bg);
+    });
+  });
+
+  // Request filters
+  document.querySelectorAll('#home-req-tabs .tab-btn').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('#home-req-tabs .tab-btn').forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      selectedUrgency = tab.dataset.urgency;
+      renderHomeRequests();
+    });
+  });
+  document.getElementById('home-req-search').addEventListener('input', renderHomeRequests);
+
+  // Inventory filter tabs
+  document.querySelectorAll('#home-inv-tabs .tab-btn').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('#home-inv-tabs .tab-btn').forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      selectedInvFilter = tab.dataset.filter;
+      renderHomeInventory();
+    });
+  });
+
+  // Quick Blood Request Form
+  const homeReqForm = document.getElementById('home-req-form');
+  homeReqForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!BloodBridge.validateForm(homeReqForm, 'home-req-feedback')) return;
+
+    if (!HOME_USER_ROLE || HOME_USER_ROLE === 'donor') {
+      BloodBridge.showFeedback(
+        'home-req-feedback',
+        'Form validated successfully! Redirecting you to Sign In as a Hospital/Recipient to submit live...',
+        'info',
+      );
+      setTimeout(() => { window.location.href = '/login?next=/requests'; }, 900);
+      return;
+    }
+
+    const btn = document.getElementById('hr-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Submitting...';
+    try {
+      const res = await BloodBridge.api('/api/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          patient_name: document.getElementById('hr-patient').value.trim(),
+          contact_phone: document.getElementById('hr-phone').value.trim(),
+          blood_group: document.getElementById('hr-bg').value,
+          component: document.getElementById('hr-comp').value,
+          units_requested: Number(document.getElementById('hr-units').value),
+          urgency: document.getElementById('hr-urgency').value,
+          hospital_name: document.getElementById('hr-hospital').value.trim(),
+          city: document.getElementById('hr-city').value.trim(),
+          required_by: new Date().toISOString().split('T')[0],
+        }),
+      });
+      const msg = `${res.message} Request ID: ${res.request.request_id}${res.notification ? ' (SNS alert logged).' : ''}`;
+      BloodBridge.showFeedback('home-req-feedback', msg, 'success');
+      BloodBridge.toast(msg);
+      homeReqForm.reset();
+      loadHomeData();
+    } catch (err) {
+      BloodBridge.showFeedback('home-req-feedback', err.message, 'error');
+      BloodBridge.toast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Submit Blood Request';
+    }
+  });
+
+  // Scroll spy for section jump bar
+  const sections = ['admin', 'donors', 'recipients', 'blood-requests', 'blood-inventory'];
+  const pills = document.querySelectorAll('.section-jump-bar .jump-pill');
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        const id = entry.target.id;
+        pills.forEach((p) => p.classList.toggle('active', p.getAttribute('href') === `#${id}`));
+      }
+    });
+  }, { rootMargin: '-35% 0px -55% 0px' });
+  sections.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) observer.observe(el);
+  });
+});
+</script>
+{% endblock %}

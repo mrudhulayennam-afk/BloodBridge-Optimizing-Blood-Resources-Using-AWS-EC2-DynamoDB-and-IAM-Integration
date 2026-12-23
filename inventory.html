@@ -1,0 +1,323 @@
+{% extends "base.html" %}
+{% block title %}Blood Inventory — BloodBridge{% endblock %}
+
+{% block content %}
+<section class="page-section">
+  <div class="container">
+    <div class="page-header">
+      <div>
+        <div class="page-eyebrow">Storage &amp; Batch Vault</div>
+        <h1 class="page-title">Blood Inventory Management</h1>
+        <p class="page-subtitle">Monitor live stock across Whole Blood, Packed RBC, Platelets, and Plasma with automatic expiry and low-stock detection.</p>
+      </div>
+      <div class="header-actions">
+        {% if current_user and current_user.role == 'admin' %}
+          <a href="/api/export/inventory" class="btn btn-secondary">Export CSV</a>
+          <button class="btn btn-primary" id="btn-add-batch">+ Add Blood Batch</button>
+        {% endif %}
+      </div>
+    </div>
+
+    <div id="inv-expiry-banner"></div>
+
+    <div class="blood-grid" id="inv-blood-grid" style="margin-bottom:24px;">
+      <div class="empty-state" style="grid-column:1/-1;"><span class="spinner"></span></div>
+    </div>
+
+    <div class="card" style="margin-bottom:24px;">
+      <div class="filter-bar">
+        <select id="f-bg">
+          <option value="">All Blood Groups</option>
+          {% for bg in blood_groups %}<option value="{{ bg }}">{{ bg }}</option>{% endfor %}
+        </select>
+        <select id="f-comp">
+          <option value="">All Components</option>
+          {% for c in components %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+        </select>
+        <select id="f-status">
+          <option value="">All Statuses</option>
+          <option value="available">Available</option>
+          <option value="reserved">Reserved</option>
+          <option value="dispatched">Dispatched</option>
+          <option value="expired">Expired</option>
+        </select>
+        <label class="checkbox-inline">
+          <input type="checkbox" id="f-expiring" /> Expiring ≤ 7 Days
+        </label>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Batch / Unit ID</th>
+              <th>Group</th>
+              <th>Component</th>
+              <th>Units / Vol</th>
+              <th>Storage Location</th>
+              <th>Expiry Date</th>
+              <th>Status</th>
+              {% if current_user and current_user.role == 'admin' %}<th>Actions</th>{% endif %}
+            </tr>
+          </thead>
+          <tbody id="inv-tbody">
+            <tr><td colspan="8" class="empty-state"><span class="spinner"></span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">ABO / Rh Compatibility Matrix (RBC &amp; Whole Blood)</h3>
+          <p class="card-subtitle">Rows represent the <strong>Donor</strong>; columns represent the <strong>Recipient</strong>. Used live by BloodBridge matching.</p>
+        </div>
+      </div>
+      <div class="card-body table-wrap">
+        <table class="compat-table" id="compat-matrix"></table>
+      </div>
+    </div>
+  </div>
+</section>
+
+{% if current_user and current_user.role == 'admin' %}
+<div class="modal-backdrop" id="inv-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="inv-modal-title">Add Blood Inventory Batch</h3>
+      <button class="modal-close" data-close-modal="inv-modal">&times;</button>
+    </div>
+    <form id="inv-form" novalidate>
+      <input type="hidden" id="inv-unit-id" />
+      <div class="modal-body">
+        <div id="inv-feedback"></div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="i-bg">Blood Group</label>
+            <select id="i-bg">{% for bg in blood_groups %}<option value="{{ bg }}">{{ bg }}</option>{% endfor %}</select>
+          </div>
+          <div class="form-group">
+            <label for="i-comp">Component</label>
+            <select id="i-comp">{% for c in components %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+          </div>
+          <div class="form-group">
+            <label for="i-units">Units</label>
+            <input type="number" id="i-units" min="0" max="500" value="4" required />
+          </div>
+          <div class="form-group">
+            <label for="i-vol">Volume (mL)</label>
+            <input type="number" id="i-vol" min="0" max="250000" value="1800" required />
+          </div>
+          <div class="form-group">
+            <label for="i-batch">Batch Number</label>
+            <input type="text" id="i-batch" placeholder="Auto-generated if blank" />
+          </div>
+          <div class="form-group">
+            <label for="i-status">Status</label>
+            <select id="i-status">
+              <option value="available">Available</option>
+              <option value="reserved">Reserved</option>
+              <option value="dispatched">Dispatched</option>
+              <option value="expired">Expired</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="i-coll">Collection Date</label>
+            <input type="date" id="i-coll" required />
+          </div>
+          <div class="form-group">
+            <label for="i-exp">Expiry Date</label>
+            <input type="date" id="i-exp" required />
+          </div>
+          <div class="form-group full">
+            <label for="i-loc">Storage Location</label>
+            <input type="text" id="i-loc" required placeholder="Cold Vault A-1 (Bengaluru)" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="inv-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Batch</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const IS_ADMIN = {{ (current_user and current_user.role == 'admin')|tojson }};
+let cachedInventory = [];
+
+async function loadInventory() {
+  const params = new URLSearchParams();
+  const bg = document.getElementById('f-bg').value;
+  const comp = document.getElementById('f-comp').value;
+  const st = document.getElementById('f-status').value;
+  const exp = document.getElementById('f-expiring').checked;
+  if (bg) params.set('blood_group', bg);
+  if (comp) params.set('component', comp);
+  if (st) params.set('status', st);
+  if (exp) params.set('expiring', 'true');
+
+  try {
+    const data = await BloodBridge.api(`/api/inventory?${params.toString()}`);
+    cachedInventory = data.inventory;
+    BloodBridge.renderBloodTiles('inv-blood-grid', data.summary.groups_list);
+
+    const banner = document.getElementById('inv-expiry-banner');
+    const expCount = data.summary.expiring_batches.length;
+    if (expCount > 0) {
+      banner.innerHTML = `<div class="banner warning"><div><strong>Expiry Priority Alert:</strong> ${expCount} available batch(es) expire within 7 days. Prioritize FIFO dispatch.</div></div>`;
+    } else {
+      banner.innerHTML = '';
+    }
+
+    const tbody = document.getElementById('inv-tbody');
+    if (!cachedInventory.length) {
+      tbody.innerHTML = `<tr><td colspan="${IS_ADMIN ? 8 : 7}" class="empty-state"><strong>No inventory batches found</strong></td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = cachedInventory.map((i) => {
+      const expTag = i.is_expired
+        ? '<span class="badge badge-expired">Expired</span>'
+        : i.expiring_soon && i.status === 'available'
+          ? `<span class="badge badge-urgent">${i.days_to_expiry}d left</span>`
+          : `<span style="font-size:0.75rem;color:var(--text-soft);">${i.days_to_expiry !== null ? `${i.days_to_expiry}d left` : ''}</span>`;
+      return `
+        <tr>
+          <td>
+            <strong class="mono">${BloodBridge.esc(i.batch_number)}</strong>
+            <div class="mono" style="font-size:0.72rem;color:var(--text-soft);">${BloodBridge.esc(i.unit_id)}</div>
+          </td>
+          <td><span class="bg-badge">${BloodBridge.esc(i.blood_group)}</span></td>
+          <td>${BloodBridge.esc(i.component)}</td>
+          <td><strong>${i.units}</strong> u <div style="font-size:0.74rem;color:var(--text-soft);">${i.volume_ml} mL</div></td>
+          <td>${BloodBridge.esc(i.storage_location)}</td>
+          <td><div>${BloodBridge.formatDate(i.expiry_date)}</div>${expTag}</td>
+          <td>${BloodBridge.statusBadge(i.status)}</td>
+          ${IS_ADMIN ? `
+            <td>
+              <div style="display:flex;gap:5px;">
+                <button class="btn btn-secondary btn-sm" onclick="editBatch('${BloodBridge.esc(i.unit_id)}')">Edit</button>
+                <button class="btn btn-danger-outline btn-sm" onclick="deleteBatch('${BloodBridge.esc(i.unit_id)}')">Del</button>
+              </div>
+            </td>` : ''}
+        </tr>
+      `;
+    }).join('');
+  } catch (err) {
+    BloodBridge.toast(err.message, 'error');
+  }
+}
+
+async function loadMatrix() {
+  try {
+    const data = await BloodBridge.api('/api/inventory/compatibility');
+    const groups = data.blood_groups;
+    const head = `<thead><tr><th>Donor \\ Recipient</th>${groups.map((g) => `<th>${g}</th>`).join('')}</tr></thead>`;
+    const body = `<tbody>${groups.map((donor) => {
+      const targets = data.donates_to[donor] || [];
+      return `<tr><th>${donor}</th>${groups.map((rec) =>
+        targets.includes(rec)
+          ? '<td class="compat-cell-yes">✓</td>'
+          : '<td class="compat-cell-no">—</td>'
+      ).join('')}</tr>`;
+    }).join('')}</tbody>`;
+    document.getElementById('compat-matrix').innerHTML = head + body;
+  } catch (_err) {}
+}
+
+function editBatch(id) {
+  const i = cachedInventory.find((x) => x.unit_id === id);
+  if (!i) return;
+  document.getElementById('inv-modal-title').textContent = `Edit Batch ${i.batch_number}`;
+  document.getElementById('inv-unit-id').value = i.unit_id;
+  document.getElementById('i-bg').value = i.blood_group;
+  document.getElementById('i-comp').value = i.component;
+  document.getElementById('i-units').value = i.units;
+  document.getElementById('i-vol').value = i.volume_ml;
+  document.getElementById('i-batch').value = i.batch_number;
+  document.getElementById('i-status').value = i.status;
+  document.getElementById('i-coll').value = i.collection_date;
+  document.getElementById('i-exp').value = i.expiry_date;
+  document.getElementById('i-loc').value = i.storage_location;
+  BloodBridge.openModal('inv-modal');
+}
+
+async function deleteBatch(id) {
+  if (!confirm(`Delete inventory unit ${id}?`)) return;
+  try {
+    const res = await BloodBridge.api(`/api/inventory/${id}`, { method: 'DELETE' });
+    BloodBridge.toast(res.message);
+    loadInventory();
+  } catch (err) {
+    BloodBridge.toast(err.message, 'error');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadInventory();
+  loadMatrix();
+  ['f-bg', 'f-comp', 'f-status', 'f-expiring'].forEach((id) => {
+    document.getElementById(id).addEventListener('change', loadInventory);
+  });
+
+  if (IS_ADMIN) {
+    document.getElementById('btn-add-batch').addEventListener('click', () => {
+      document.getElementById('inv-modal-title').textContent = 'Add Blood Inventory Batch';
+      document.getElementById('inv-form').reset();
+      document.getElementById('inv-unit-id').value = '';
+      const today = new Date().toISOString().split('T')[0];
+      const exp = new Date(Date.now() + 35 * 86400000).toISOString().split('T')[0];
+      document.getElementById('i-coll').value = today;
+      document.getElementById('i-exp').value = exp;
+      BloodBridge.openModal('inv-modal');
+    });
+
+    document.getElementById('inv-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!BloodBridge.validateForm(e.target, 'inv-feedback')) return;
+      const coll = document.getElementById('i-coll').value;
+      const exp = document.getElementById('i-exp').value;
+      if (coll && exp && exp < coll) {
+        BloodBridge.setFieldError(document.getElementById('i-exp'), 'Expiry date cannot be earlier than collection date.');
+        BloodBridge.showFeedback('inv-feedback', 'Please check the collection and expiry dates.', 'error');
+        return;
+      }
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      const id = document.getElementById('inv-unit-id').value;
+      const payload = {
+        blood_group: document.getElementById('i-bg').value,
+        component: document.getElementById('i-comp').value,
+        units: Number(document.getElementById('i-units').value),
+        volume_ml: Number(document.getElementById('i-vol').value),
+        batch_number: document.getElementById('i-batch').value.trim(),
+        status: document.getElementById('i-status').value,
+        collection_date: coll,
+        expiry_date: exp,
+        storage_location: document.getElementById('i-loc').value.trim(),
+      };
+      try {
+        const res = await BloodBridge.api(id ? `/api/inventory/${id}` : '/api/inventory', {
+          method: id ? 'PUT' : 'POST',
+          body: JSON.stringify(payload),
+        });
+        BloodBridge.toast(res.alert_triggered ? `${res.message} Low-stock SNS alert sent!` : res.message);
+        BloodBridge.showFeedback('inv-feedback', '', 'info');
+        BloodBridge.closeModal('inv-modal');
+        loadInventory();
+      } catch (err) {
+        BloodBridge.showFeedback('inv-feedback', err.message, 'error');
+        BloodBridge.toast(err.message, 'error');
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  }
+});
+</script>
+{% endblock %}

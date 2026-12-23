@@ -1,0 +1,471 @@
+{% extends "base.html" %}
+{% block title %}Donors — BloodBridge{% endblock %}
+
+{% block content %}
+<section class="page-section">
+  <div class="container">
+    <div class="page-header">
+      <div>
+        <div class="page-eyebrow">Donor Registry</div>
+        <h1 class="page-title">Blood Donors &amp; Eligibility</h1>
+        <p class="page-subtitle">Manage verified blood donors, track 56-day resting intervals, and log completed donations directly into inventory.</p>
+      </div>
+      <div class="header-actions">
+        {% if current_user.role == 'admin' %}
+          <a href="/api/export/donors" class="btn btn-secondary">Export CSV</a>
+          <button class="btn btn-teal" id="btn-record-donation">+ Record Donation</button>
+          <button class="btn btn-primary" id="btn-add-donor">+ Add Donor</button>
+        {% elif current_user.role == 'donor' %}
+          <button class="btn btn-primary" id="btn-add-donor">Update / Add Profile</button>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="grid-main-side">
+      <div class="card">
+        <div class="filter-bar">
+          <input type="text" id="filter-search" placeholder="Search name, ID, city..." style="min-width:190px;flex:1;" />
+          <select id="filter-bg">
+            <option value="">All Blood Groups</option>
+            {% for bg in blood_groups %}<option value="{{ bg }}">{{ bg }}</option>{% endfor %}
+          </select>
+          <select id="filter-status">
+            <option value="">All Statuses</option>
+            <option value="available">Available</option>
+            <option value="deferred">Deferred</option>
+            <option value="unavailable">Unavailable</option>
+          </select>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="filter-eligible" /> Eligible Only
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Donor</th>
+                <th>Group</th>
+                <th>City &amp; Contact</th>
+                <th>Donations</th>
+                <th>Eligibility</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="donors-tbody">
+              <tr><td colspan="7" class="empty-state"><span class="spinner"></span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:18px;">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Quick Eligibility Checker</h3>
+              <p class="card-subtitle">56-day whole blood resting interval rule</p>
+            </div>
+          </div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:11px;">
+            <div class="form-group">
+              <label for="chk-age">Age (years)</label>
+              <input type="number" id="chk-age" value="26" min="15" max="80" />
+            </div>
+            <div class="form-group">
+              <label for="chk-weight">Weight (kg)</label>
+              <input type="number" id="chk-weight" value="62" min="30" max="200" />
+            </div>
+            <div class="form-group">
+              <label for="chk-last">Last Whole Blood Donation</label>
+              <input type="date" id="chk-last" />
+            </div>
+            <button type="button" class="btn btn-dark" id="btn-check-elig">Check Eligibility</button>
+            <div id="elig-result" style="font-size:0.84rem;"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Recent Donations</h3>
+          </div>
+          <div class="notif-list" id="donations-log">
+            <div class="empty-state"><span class="spinner"></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Add / Edit Donor Modal -->
+<div class="modal-backdrop" id="donor-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="donor-modal-title">Add Blood Donor</h3>
+      <button class="modal-close" data-close-modal="donor-modal">&times;</button>
+    </div>
+    <form id="donor-form" novalidate>
+      <input type="hidden" id="donor-id" />
+      <div class="modal-body">
+        <div id="donor-feedback"></div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="d-name">Full Name</label>
+            <input type="text" id="d-name" required />
+          </div>
+          <div class="form-group">
+            <label for="d-bg">Blood Group</label>
+            <select id="d-bg">{% for bg in blood_groups %}<option value="{{ bg }}">{{ bg }}</option>{% endfor %}</select>
+          </div>
+          <div class="form-group">
+            <label for="d-email">Email</label>
+            <input type="email" id="d-email" required />
+          </div>
+          <div class="form-group">
+            <label for="d-phone">Phone</label>
+            <input type="tel" id="d-phone" required />
+          </div>
+          <div class="form-group">
+            <label for="d-age">Age (18–65)</label>
+            <input type="number" id="d-age" min="18" max="65" required value="26" />
+          </div>
+          <div class="form-group">
+            <label for="d-weight">Weight (kg, min 50)</label>
+            <input type="number" id="d-weight" min="50" max="200" step="0.5" required value="65" />
+          </div>
+          <div class="form-group">
+            <label for="d-city">City</label>
+            <input type="text" id="d-city" required />
+          </div>
+          <div class="form-group">
+            <label for="d-status">Availability Status</label>
+            <select id="d-status">
+              <option value="available">Available</option>
+              <option value="deferred">Deferred</option>
+              <option value="unavailable">Unavailable</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="d-last">Last Donation Date</label>
+            <input type="date" id="d-last" />
+          </div>
+          <div class="form-group">
+            <label for="d-address">Address</label>
+            <input type="text" id="d-address" />
+          </div>
+          <div class="form-group full">
+            <label for="d-notes">Medical / Screening Notes</label>
+            <textarea id="d-notes"></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="donor-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Donor</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Record Donation Modal (Admin) -->
+<div class="modal-backdrop" id="donation-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Record Donation &amp; Stock Inventory</h3>
+      <button class="modal-close" data-close-modal="donation-modal">&times;</button>
+    </div>
+    <form id="donation-form" novalidate>
+      <div class="modal-body">
+        <div id="donation-feedback"></div>
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="dn-donor">Select Donor</label>
+            <select id="dn-donor" required></select>
+          </div>
+          <div class="form-group">
+            <label for="dn-component">Component</label>
+            <select id="dn-component">{% for c in components %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+          </div>
+          <div class="form-group">
+            <label for="dn-volume">Volume (mL)</label>
+            <input type="number" id="dn-volume" min="200" max="600" value="450" required />
+          </div>
+          <div class="form-group">
+            <label for="dn-date">Donation Date</label>
+            <input type="date" id="dn-date" required />
+          </div>
+          <div class="form-group">
+            <label for="dn-status">Status</label>
+            <select id="dn-status">
+              <option value="completed">Completed</option>
+              <option value="scheduled">Scheduled</option>
+              <option value="deferred">Deferred</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label for="dn-center">Collection Center</label>
+            <input type="text" id="dn-center" value="BloodBridge Central Command Bank" required />
+          </div>
+          <div class="form-group full">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="dn-add-inv" checked /> Automatically add 1 unit batch to Blood Inventory on completion
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="donation-modal">Cancel</button>
+        <button type="submit" class="btn btn-teal">Record Donation</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ROLE = {{ current_user.role|tojson }};
+const USER_EMAIL = {{ current_user.email|tojson }};
+let allDonors = [];
+
+async function loadDonors() {
+  const params = new URLSearchParams();
+  const s = document.getElementById('filter-search').value.trim();
+  const bg = document.getElementById('filter-bg').value;
+  const st = document.getElementById('filter-status').value;
+  const el = document.getElementById('filter-eligible').checked;
+  if (s) params.set('search', s);
+  if (bg) params.set('blood_group', bg);
+  if (st) params.set('status', st);
+  if (el) params.set('eligible', 'true');
+
+  try {
+    const data = await BloodBridge.api(`/api/donors?${params.toString()}`);
+    allDonors = data.donors;
+    const tbody = document.getElementById('donors-tbody');
+    if (!allDonors.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="empty-state"><strong>No donors match your filters</strong></td></tr>';
+      return;
+    }
+    tbody.innerHTML = allDonors.map((d) => {
+      const canEdit = ROLE === 'admin' || d.user_email === USER_EMAIL || d.email === USER_EMAIL;
+      return `
+        <tr>
+          <td>
+            <strong>${BloodBridge.esc(d.full_name)}</strong>
+            <div class="mono" style="font-size:0.73rem;color:var(--text-soft);">
+              ${BloodBridge.esc(d.donor_id)} ${d.verified ? '<span style="color:var(--emerald);font-weight:700;">· Verified</span>' : '<span style="color:var(--amber);">· Unverified</span>'}
+            </div>
+          </td>
+          <td><span class="bg-badge">${BloodBridge.esc(d.blood_group)}</span></td>
+          <td>
+            <div>${BloodBridge.esc(d.city)}</div>
+            <div style="font-size:0.74rem;color:var(--text-soft);">${BloodBridge.esc(d.phone)}</div>
+          </td>
+          <td>
+            <strong>${d.total_donations}</strong>
+            <div style="font-size:0.74rem;color:var(--text-soft);">Last: ${BloodBridge.formatDate(d.last_donation_date)}</div>
+          </td>
+          <td>
+            ${d.eligibility.eligible
+              ? '<span class="badge badge-healthy">Eligible</span>'
+              : `<span class="badge badge-deferred" title="${BloodBridge.esc(d.eligibility.reasons.join(' '))}">Wait ${d.eligibility.days_until_eligible}d</span>`}
+          </td>
+          <td>${BloodBridge.statusBadge(d.availability_status)}</td>
+          <td>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              ${ROLE === 'admin' && !d.verified ? `<button class="btn btn-teal btn-sm" onclick="verifyDonor('${BloodBridge.esc(d.donor_id)}')">Verify</button>` : ''}
+              ${canEdit ? `<button class="btn btn-secondary btn-sm" onclick="editDonor('${BloodBridge.esc(d.donor_id)}')">Edit</button>` : ''}
+              ${ROLE === 'admin' ? `<button class="btn btn-danger-outline btn-sm" onclick="deleteDonor('${BloodBridge.esc(d.donor_id)}')">Del</button>` : ''}
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    const select = document.getElementById('dn-donor');
+    if (select) {
+      select.innerHTML = allDonors.map((d) =>
+        `<option value="${BloodBridge.esc(d.donor_id)}">${BloodBridge.esc(d.full_name)} (${BloodBridge.esc(d.blood_group)} · ${BloodBridge.esc(d.city)})</option>`
+      ).join('');
+    }
+  } catch (err) {
+    BloodBridge.toast(err.message, 'error');
+  }
+}
+
+async function loadDonations() {
+  try {
+    const data = await BloodBridge.api('/api/donations');
+    const el = document.getElementById('donations-log');
+    if (!data.donations.length) {
+      el.innerHTML = '<div class="empty-state">No donation records yet.</div>';
+      return;
+    }
+    el.innerHTML = data.donations.slice(0, 6).map((dn) => `
+      <div class="notif-item">
+        <span class="bg-badge" style="min-width:38px;height:26px;font-size:0.75rem;">${BloodBridge.esc(dn.blood_group)}</span>
+        <div class="notif-content">
+          <div class="notif-subject">${BloodBridge.esc(dn.donor_name)} · ${BloodBridge.esc(dn.component)}</div>
+          <div class="notif-meta">
+            <span>${dn.units_ml} mL</span>
+            <span>·</span>
+            <span>${BloodBridge.formatDate(dn.donation_date)}</span>
+            ${BloodBridge.statusBadge(dn.status)}
+          </div>
+        </div>
+      </div>
+    `).join('');
+  } catch (_err) {}
+}
+
+function editDonor(id) {
+  const d = allDonors.find((x) => x.donor_id === id);
+  if (!d) return;
+  document.getElementById('donor-modal-title').textContent = `Edit Donor ${d.donor_id}`;
+  document.getElementById('donor-id').value = d.donor_id;
+  document.getElementById('d-name').value = d.full_name;
+  document.getElementById('d-bg').value = d.blood_group;
+  document.getElementById('d-email').value = d.email;
+  document.getElementById('d-phone').value = d.phone;
+  document.getElementById('d-age').value = d.age;
+  document.getElementById('d-weight').value = d.weight_kg;
+  document.getElementById('d-city').value = d.city;
+  document.getElementById('d-status').value = d.availability_status;
+  document.getElementById('d-last').value = d.last_donation_date || '';
+  document.getElementById('d-address').value = d.address || '';
+  document.getElementById('d-notes').value = d.medical_notes || '';
+  BloodBridge.openModal('donor-modal');
+}
+
+async function verifyDonor(id) {
+  try {
+    const res = await BloodBridge.api(`/api/donors/${id}/verify`, { method: 'POST', body: JSON.stringify({ verified: true }) });
+    BloodBridge.toast(res.message);
+    loadDonors();
+  } catch (err) {
+    BloodBridge.toast(err.message, 'error');
+  }
+}
+
+async function deleteDonor(id) {
+  if (!confirm(`Delete donor ${id}?`)) return;
+  try {
+    const res = await BloodBridge.api(`/api/donors/${id}`, { method: 'DELETE' });
+    BloodBridge.toast(res.message);
+    loadDonors();
+  } catch (err) {
+    BloodBridge.toast(err.message, 'error');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadDonors();
+  loadDonations();
+
+  ['filter-search', 'filter-bg', 'filter-status', 'filter-eligible'].forEach((id) => {
+    document.getElementById(id).addEventListener(id === 'filter-search' ? 'input' : 'change', loadDonors);
+  });
+
+  const addBtn = document.getElementById('btn-add-donor');
+  if (addBtn) {
+    addBtn.addEventListener('click', () => {
+      document.getElementById('donor-modal-title').textContent = 'Add Blood Donor';
+      document.getElementById('donor-form').reset();
+      document.getElementById('donor-id').value = '';
+      BloodBridge.openModal('donor-modal');
+    });
+  }
+
+  document.getElementById('donor-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!BloodBridge.validateForm(e.target, 'donor-feedback')) return;
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    const id = document.getElementById('donor-id').value;
+    const payload = {
+      full_name: document.getElementById('d-name').value.trim(),
+      blood_group: document.getElementById('d-bg').value,
+      email: document.getElementById('d-email').value.trim(),
+      phone: document.getElementById('d-phone').value.trim(),
+      age: Number(document.getElementById('d-age').value),
+      weight_kg: Number(document.getElementById('d-weight').value),
+      city: document.getElementById('d-city').value.trim(),
+      availability_status: document.getElementById('d-status').value,
+      last_donation_date: document.getElementById('d-last').value,
+      address: document.getElementById('d-address').value.trim(),
+      medical_notes: document.getElementById('d-notes').value.trim(),
+    };
+    try {
+      const res = await BloodBridge.api(id ? `/api/donors/${id}` : '/api/donors', {
+        method: id ? 'PUT' : 'POST',
+        body: JSON.stringify(payload),
+      });
+      BloodBridge.toast(res.message);
+      BloodBridge.showFeedback('donor-feedback', '', 'info');
+      BloodBridge.closeModal('donor-modal');
+      loadDonors();
+    } catch (err) {
+      BloodBridge.showFeedback('donor-feedback', err.message, 'error');
+      BloodBridge.toast(err.message, 'error');
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  const recBtn = document.getElementById('btn-record-donation');
+  if (recBtn) {
+    document.getElementById('dn-date').value = new Date().toISOString().split('T')[0];
+    recBtn.addEventListener('click', () => BloodBridge.openModal('donation-modal'));
+    document.getElementById('donation-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!BloodBridge.validateForm(e.target, 'donation-feedback')) return;
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      try {
+        const res = await BloodBridge.api('/api/donations', {
+          method: 'POST',
+          body: JSON.stringify({
+            donor_id: document.getElementById('dn-donor').value,
+            component: document.getElementById('dn-component').value,
+            units_ml: Number(document.getElementById('dn-volume').value),
+            donation_date: document.getElementById('dn-date').value,
+            status: document.getElementById('dn-status').value,
+            center_name: document.getElementById('dn-center').value.trim(),
+            add_to_inventory: document.getElementById('dn-add-inv').checked,
+          }),
+        });
+        BloodBridge.toast(res.inventory_unit ? `${res.message} Inventory batch ${res.inventory_unit.batch_number} added!` : res.message);
+        BloodBridge.showFeedback('donation-feedback', '', 'info');
+        BloodBridge.closeModal('donation-modal');
+        loadDonors();
+        loadDonations();
+      } catch (err) {
+        BloodBridge.showFeedback('donation-feedback', err.message, 'error');
+        BloodBridge.toast(err.message, 'error');
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  }
+
+  document.getElementById('btn-check-elig').addEventListener('click', () => {
+    const age = Number(document.getElementById('chk-age').value);
+    const wt = Number(document.getElementById('chk-weight').value);
+    const last = document.getElementById('chk-last').value;
+    const issues = [];
+    if (age < 18 || age > 65) issues.push('Age must be 18–65 years.');
+    if (wt < 50) issues.push('Minimum weight is 50 kg.');
+    if (last) {
+      const diff = Math.floor((Date.now() - new Date(`${last}T00:00:00`).getTime()) / 86400000);
+      if (diff < 56) issues.push(`56-day rest period active (${56 - Math.max(0, diff)} days left).`);
+    }
+    const out = document.getElementById('elig-result');
+    out.innerHTML = issues.length
+      ? `<div class="banner danger" style="margin:4px 0 0;"><div><strong>Not eligible yet:</strong> ${BloodBridge.esc(issues.join(' '))}</div></div>`
+      : `<div class="banner info" style="margin:4px 0 0;"><div><strong>Eligible to donate!</strong> Meets age, weight &amp; resting interval rules.</div></div>`;
+  });
+});
+</script>
+{% endblock %}

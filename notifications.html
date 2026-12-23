@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}SNS Notifications — BloodBridge{% endblock %}
+
+{% block content %}
+<section class="page-section">
+  <div class="container">
+    <div class="page-header">
+      <div>
+        <div class="page-eyebrow">Amazon SNS Integration</div>
+        <h1 class="page-title">Alert &amp; Notification Center</h1>
+        <p class="page-subtitle">Track real-time emergency donor appeals, low-stock threshold alerts, expiry warnings, and request updates.</p>
+      </div>
+      {% if current_user.role == 'admin' %}
+        <div class="header-actions">
+          <button class="btn btn-secondary" id="btn-scan-alerts">Run Low-Stock &amp; Expiry Scan</button>
+        </div>
+      {% endif %}
+    </div>
+
+    <div class="banner info" id="sns-channel-banner">
+      <span>Loading notification channel status...</span>
+    </div>
+
+    <div class="grid-main-side">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Notification Audit Log</h3>
+            <p class="card-subtitle">Persisted to DynamoDB / local demo store</p>
+          </div>
+          <span class="badge badge-info" id="notif-count">0 events</span>
+        </div>
+        <div class="notif-list" id="notif-full-list">
+          <div class="empty-state"><span class="spinner"></span></div>
+        </div>
+      </div>
+
+      {% if current_user.role == 'admin' %}
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Dispatch Emergency Donor Appeal</h3>
+              <p class="card-subtitle">Publish targeted alert to SNS topic subscribers</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="alert-feedback"></div>
+            <form id="alert-form" novalidate style="display:flex;flex-direction:column;gap:12px;">
+              <div class="form-group">
+                <label for="al-group">Target Blood Group</label>
+                <select id="al-group">
+                  <option value="ALL">ALL Blood Groups</option>
+                  {% for bg in blood_groups %}<option value="{{ bg }}">{{ bg }}</option>{% endfor %}
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="al-urgency">Urgency Level</label>
+                <select id="al-urgency">
+                  <option value="critical">Critical</option>
+                  <option value="urgent" selected>Urgent</option>
+                  <option value="standard">Standard</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="al-subject">Alert Subject<span class="req">*</span></label>
+                <input type="text" id="al-subject" required minlength="4" placeholder="Urgent: O- Donors Needed in Bengaluru" />
+              </div>
+              <div class="form-group">
+                <label for="al-msg">Message Body<span class="req">*</span></label>
+                <textarea id="al-msg" required minlength="10" placeholder="Hospital location, units needed, and contact instructions..."></textarea>
+              </div>
+              <button type="submit" class="btn btn-primary">Publish SNS Alert</button>
+            </form>
+          </div>
+        </div>
+      {% else %}
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">About SNS Alerts</h3></div>
+          <div class="card-body" style="font-size:0.86rem;color:var(--text-muted);display:flex;flex-direction:column;gap:10px;">
+            <p style="margin:0;">BloodBridge uses <strong>Amazon Simple Notification Service (SNS)</strong> to broadcast urgent requirements without exposing personal contact details directly.</p>
+            <p style="margin:0;">When running in <strong>Local Demo Mode</strong>, every alert is realistically simulated and persisted inside <code>instance/demo_data.json</code> with a generated message ID.</p>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadNotifications() {
+  try {
+    const data = await BloodBridge.api('/api/notifications');
+    const banner = document.getElementById('sns-channel-banner');
+    const isLive = data.channel_mode === 'sns';
+    banner.innerHTML = `
+      <div>
+        <strong>Channel:</strong> ${isLive ? 'Amazon SNS Live Delivery' : 'Local SNS Simulation Mode'} ·
+        <span class="mono">${BloodBridge.esc(data.sns_topic_arn)}</span>
+      </div>
+      ${isLive ? '<span class="badge badge-aws">SNS Connected</span>' : '<span class="badge badge-simulated">Simulated</span>'}
+    `;
+
+    document.getElementById('notif-count').textContent = `${data.count} event${data.count === 1 ? '' : 's'}`;
+    const list = document.getElementById('notif-full-list');
+    if (!data.notifications.length) {
+      list.innerHTML = '<div class="empty-state"><strong>No notifications yet</strong></div>';
+      return;
+    }
+    list.innerHTML = data.notifications.map((n) => `
+      <div class="notif-item">
+        <span class="notif-dot ${BloodBridge.esc(n.urgency)}"></span>
+        <div class="notif-content">
+          <div class="notif-subject">${BloodBridge.esc(n.subject)}</div>
+          <div class="notif-msg">${BloodBridge.esc(n.message)}</div>
+          <div class="notif-meta">
+            <span class="bg-badge" style="min-width:34px;height:20px;font-size:0.7rem;">${BloodBridge.esc(n.target_blood_group)}</span>
+            <span class="mono">${BloodBridge.esc(n.event_type)}</span>
+            <span class="mono">${BloodBridge.esc(n.sns_message_id)}</span>
+            <span>·</span>
+            <span>${BloodBridge.formatDateTime(n.created_at)}</span>
+            ${BloodBridge.statusBadge(n.delivery_status)}
+          </div>
+        </div>
+      </div>
+    `).join('');
+  } catch (err) {
+    BloodBridge.toast(err.message, 'error');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadNotifications();
+
+  const alertForm = document.getElementById('alert-form');
+  if (alertForm) {
+    alertForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!BloodBridge.validateForm(alertForm, 'alert-feedback')) return;
+      const submitBtn = alertForm.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      try {
+        const res = await BloodBridge.api('/api/notifications/alert', {
+          method: 'POST',
+          body: JSON.stringify({
+            target_blood_group: document.getElementById('al-group').value,
+            urgency: document.getElementById('al-urgency').value,
+            subject: document.getElementById('al-subject').value.trim(),
+            message: document.getElementById('al-msg').value.trim(),
+          }),
+        });
+        BloodBridge.showFeedback('alert-feedback', `${res.message} (ID: ${res.notification.sns_message_id})`, 'success');
+        BloodBridge.toast(res.message);
+        alertForm.reset();
+        loadNotifications();
+      } catch (err) {
+        BloodBridge.showFeedback('alert-feedback', err.message, 'error');
+        BloodBridge.toast(err.message, 'error');
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  }
+
+  const scanBtn = document.getElementById('btn-scan-alerts');
+  if (scanBtn) {
+    scanBtn.addEventListener('click', async () => {
+      scanBtn.disabled = true;
+      try {
+        const res = await BloodBridge.api('/api/notifications/check-alerts', { method: 'POST' });
+        BloodBridge.toast(res.message);
+        loadNotifications();
+      } catch (err) {
+        BloodBridge.toast(err.message, 'error');
+      } finally {
+        scanBtn.disabled = false;
+      }
+    });
+  }
+});
+</script>
+{% endblock %}

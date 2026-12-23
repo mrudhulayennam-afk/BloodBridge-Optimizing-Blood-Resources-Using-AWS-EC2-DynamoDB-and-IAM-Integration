@@ -1,0 +1,231 @@
+{% extends "base.html" %}
+{% block title %}Sign In — BloodBridge by Cloud Titans{% endblock %}
+
+{% block content %}
+<div class="container auth-wrapper">
+  <div class="auth-grid" style="width:100%;">
+    <div class="auth-panel">
+      <div>
+        <div class="badge" style="background:rgba(255,255,255,0.14);color:#dbeafe;border-color:rgba(219,234,254,0.3);margin-bottom:16px;">
+          Cloud Titans · Secure Role-Based Access
+        </div>
+        <h2>Coordinating life-saving hospital blood resources in real time.</h2>
+        <p style="color:#dbeafe;font-size:0.94rem;margin:14px 0 0;">
+          Access your dedicated portal for inventory control, verified donor eligibility tracking,
+          emergency request matching, and Amazon SNS alert history.
+        </p>
+      </div>
+
+      <div>
+        <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;color:#fda4af;font-weight:800;margin-bottom:10px;">
+          Quick-Fill Local Demo Accounts
+        </div>
+        <div style="display:flex;flex-direction:column;gap:9px;">
+          <button type="button" class="demo-card" data-demo-email="admin@bloodbridge.org" data-demo-pass="Admin@123">
+            <div>
+              <strong>Blood Bank Admin</strong>
+              <small>admin@bloodbridge.org · Full inventory, verification &amp; SNS control</small>
+            </div>
+            <span class="badge" style="background:#fff;color:var(--crimson);">Fill</span>
+          </button>
+          <button type="button" class="demo-card" data-demo-email="donor@bloodbridge.org" data-demo-pass="Donor@123">
+            <div>
+              <strong>Volunteer Donor (O-)</strong>
+              <small>donor@bloodbridge.org · Universal donor profile &amp; pledges</small>
+            </div>
+            <span class="badge" style="background:#fff;color:var(--teal-dark);">Fill</span>
+          </button>
+          <button type="button" class="demo-card" data-demo-email="hospital@bloodbridge.org" data-demo-pass="Hospital@123">
+            <div>
+              <strong>Hospital Recipient</strong>
+              <small>hospital@bloodbridge.org · Submit &amp; track blood requests</small>
+            </div>
+            <span class="badge" style="background:#fff;color:var(--med-blue-dark);">Fill</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card elevated" style="display:flex;flex-direction:column;justify-content:center;">
+      <div class="card-body" style="padding:32px;">
+        <div class="tabs" style="margin-bottom:22px;">
+          <button type="button" class="tab-btn {% if initial_mode != 'register' %}active{% endif %}" id="tab-login">Sign In</button>
+          <button type="button" class="tab-btn {% if initial_mode == 'register' %}active{% endif %}" id="tab-register">Create Account</button>
+        </div>
+
+        <form id="login-form" novalidate style="{% if initial_mode == 'register' %}display:none;{% endif %}">
+          <h3 style="margin:0 0 6px;font-size:1.3rem;color:var(--navy);">Welcome back</h3>
+          <p style="margin:0 0 18px;font-size:0.88rem;color:var(--text-soft);">Sign in to your BloodBridge workspace.</p>
+          <div id="login-feedback"></div>
+          <div class="form-group" style="margin-bottom:14px;">
+            <label for="login-email">Email Address<span class="req">*</span></label>
+            <input type="email" id="login-email" required placeholder="you@hospital.org" autocomplete="email" />
+          </div>
+          <div class="form-group" style="margin-bottom:18px;">
+            <label for="login-password">Password<span class="req">*</span></label>
+            <input type="password" id="login-password" required placeholder="Enter password" autocomplete="current-password" />
+          </div>
+          <button type="submit" class="btn btn-medical btn-lg" style="width:100%;">Sign In</button>
+        </form>
+
+        <form id="register-form" novalidate style="{% if initial_mode != 'register' %}display:none;{% endif %}">
+          <h3 style="margin:0 0 6px;font-size:1.3rem;color:var(--navy);">Join BloodBridge</h3>
+          <p style="margin:0 0 18px;font-size:0.88rem;color:var(--text-soft);">Create a donor or hospital/recipient account.</p>
+          <div id="reg-feedback"></div>
+          <div class="form-grid">
+            <div class="form-group full">
+              <label for="reg-name">Full Name<span class="req">*</span></label>
+              <input type="text" id="reg-name" required minlength="2" placeholder="Dr. Maya Krishnan / Rohit Verma" />
+            </div>
+            <div class="form-group">
+              <label for="reg-email">Email Address<span class="req">*</span></label>
+              <input type="email" id="reg-email" required placeholder="name@example.com" />
+            </div>
+            <div class="form-group">
+              <label for="reg-password">Password (min 6 chars)<span class="req">*</span></label>
+              <input type="password" id="reg-password" required minlength="6" placeholder="••••••••" />
+            </div>
+            <div class="form-group">
+              <label for="reg-role">Account Role<span class="req">*</span></label>
+              <select id="reg-role" required>
+                <option value="donor">Volunteer Blood Donor</option>
+                <option value="recipient">Hospital / Recipient</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="reg-blood-group">Blood Group<span class="req">*</span></label>
+              <select id="reg-blood-group" required>
+                {% for bg in blood_groups %}
+                  <option value="{{ bg }}">{{ bg }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="reg-phone">Phone Number<span class="req">*</span></label>
+              <input type="tel" id="reg-phone" required placeholder="+91 98765 43210" />
+            </div>
+            <div class="form-group">
+              <label for="reg-city">City<span class="req">*</span></label>
+              <input type="text" id="reg-city" required placeholder="Bengaluru" />
+            </div>
+            <div class="form-group full" id="reg-org-wrap" style="display:none;">
+              <label for="reg-org">Hospital / Organization Name<span class="req">*</span></label>
+              <input type="text" id="reg-org" required placeholder="Apollo Specialty Hospital" />
+            </div>
+            <div class="form-group donor-only-field">
+              <label for="reg-age">Age (18–65)<span class="req">*</span></label>
+              <input type="number" id="reg-age" min="18" max="65" required value="25" />
+            </div>
+            <div class="form-group donor-only-field">
+              <label for="reg-weight">Weight (kg, min 50)<span class="req">*</span></label>
+              <input type="number" id="reg-weight" min="50" max="200" required value="65" />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg" style="width:100%;margin-top:18px;">Create Account</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const tabLogin = document.getElementById('tab-login');
+  const tabReg = document.getElementById('tab-register');
+  const loginForm = document.getElementById('login-form');
+  const regForm = document.getElementById('register-form');
+  const regRole = document.getElementById('reg-role');
+  const orgWrap = document.getElementById('reg-org-wrap');
+  const donorFields = document.querySelectorAll('.donor-only-field');
+
+  const setMode = (mode) => {
+    const isReg = mode === 'register';
+    tabLogin.classList.toggle('active', !isReg);
+    tabReg.classList.toggle('active', isReg);
+    loginForm.style.display = isReg ? 'none' : 'block';
+    regForm.style.display = isReg ? 'block' : 'none';
+    BloodBridge.showFeedback('login-feedback', '', 'info');
+    BloodBridge.showFeedback('reg-feedback', '', 'info');
+    BloodBridge.clearFormErrors(loginForm);
+    BloodBridge.clearFormErrors(regForm);
+  };
+
+  tabLogin.addEventListener('click', () => setMode('login'));
+  tabReg.addEventListener('click', () => setMode('register'));
+
+  regRole.addEventListener('change', () => {
+    const isDonor = regRole.value === 'donor';
+    orgWrap.style.display = isDonor ? 'none' : 'flex';
+    donorFields.forEach((f) => f.style.display = isDonor ? 'flex' : 'none');
+  });
+
+  document.querySelectorAll('[data-demo-email]').forEach((card) => {
+    card.addEventListener('click', () => {
+      setMode('login');
+      document.getElementById('login-email').value = card.dataset.demoEmail;
+      document.getElementById('login-password').value = card.dataset.demoPass;
+      BloodBridge.showFeedback('login-feedback', `Demo credentials loaded for ${card.dataset.demoEmail}. Click Sign In.`, 'info');
+    });
+  });
+
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!BloodBridge.validateForm(loginForm, 'login-feedback')) return;
+    const btn = loginForm.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    btn.textContent = 'Signing In...';
+    try {
+      await BloodBridge.api('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: document.getElementById('login-email').value.trim(),
+          password: document.getElementById('login-password').value,
+        }),
+      });
+      BloodBridge.showFeedback('login-feedback', 'Signed in successfully! Redirecting...', 'success');
+      const params = new URLSearchParams(window.location.search);
+      window.location.href = params.get('next') || '/dashboard';
+    } catch (err) {
+      BloodBridge.showFeedback('login-feedback', err.message, 'error');
+      BloodBridge.toast(err.message, 'error');
+      btn.disabled = false;
+      btn.textContent = 'Sign In';
+    }
+  });
+
+  regForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!BloodBridge.validateForm(regForm, 'reg-feedback')) return;
+    const btn = regForm.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    btn.textContent = 'Creating Account...';
+    try {
+      await BloodBridge.api('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          full_name: document.getElementById('reg-name').value.trim(),
+          email: document.getElementById('reg-email').value.trim(),
+          password: document.getElementById('reg-password').value,
+          role: regRole.value,
+          blood_group: document.getElementById('reg-blood-group').value,
+          phone: document.getElementById('reg-phone').value.trim(),
+          city: document.getElementById('reg-city').value.trim(),
+          organization: document.getElementById('reg-org').value.trim(),
+          age: Number(document.getElementById('reg-age').value || 25),
+          weight_kg: Number(document.getElementById('reg-weight').value || 65),
+        }),
+      });
+      BloodBridge.showFeedback('reg-feedback', 'Account created! Taking you to your portal...', 'success');
+      window.location.href = '/dashboard';
+    } catch (err) {
+      BloodBridge.showFeedback('reg-feedback', err.message, 'error');
+      BloodBridge.toast(err.message, 'error');
+      btn.disabled = false;
+      btn.textContent = 'Create Account';
+    }
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,45 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BloodBridgeDynamoDBLeastPrivilege",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:Scan",
+        "dynamodb:Query",
+        "dynamodb:BatchGetItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:DescribeTable"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:YOUR_REGION:YOUR_ACCOUNT_ID:table/bloodbridge_users",
+        "arn:aws:dynamodb:YOUR_REGION:YOUR_ACCOUNT_ID:table/bloodbridge_donors",
+        "arn:aws:dynamodb:YOUR_REGION:YOUR_ACCOUNT_ID:table/bloodbridge_inventory",
+        "arn:aws:dynamodb:YOUR_REGION:YOUR_ACCOUNT_ID:table/bloodbridge_requests",
+        "arn:aws:dynamodb:YOUR_REGION:YOUR_ACCOUNT_ID:table/bloodbridge_donations",
+        "arn:aws:dynamodb:YOUR_REGION:YOUR_ACCOUNT_ID:table/bloodbridge_notifications"
+      ]
+    },
+    {
+      "Sid": "BloodBridgeSNSPublish",
+      "Effect": "Allow",
+      "Action": [
+        "sns:Publish",
+        "sns:GetTopicAttributes"
+      ],
+      "Resource": "arn:aws:sns:YOUR_REGION:YOUR_ACCOUNT_ID:bloodbridge-alerts"
+    },
+    {
+      "Sid": "BloodBridgeSTSIdentityCheck",
+      "Effect": "Allow",
+      "Action": [
+        "sts:GetCallerIdentity"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

@@ -1,0 +1,375 @@
+{% extends "base.html" %}
+{% block title %}Blood Requests — BloodBridge{% endblock %}
+
+{% block content %}
+<section class="page-section">
+  <div class="container">
+    <div class="page-header">
+      <div>
+        <div class="page-eyebrow">Emergency Matching Hub</div>
+        <h1 class="page-title">Blood Requests &amp; Dispatch</h1>
+        <p class="page-subtitle">
+          {% if current_user.role == 'donor' %}
+            Emergency &amp; urgent appeals compatible with your blood group. Click Volunteer to notify the hospital team.
+          {% elif current_user.role == 'recipient' %}
+            Submit blood requests for patients and monitor approval, matching, and SNS fulfillment alerts.
+          {% else %}
+            Review hospital requests, match compatible inventory batches FIFO, deduct units automatically, and trigger SNS updates.
+          {% endif %}
+        </p>
+      </div>
+      <div class="header-actions">
+        {% if current_user.role == 'admin' %}
+          <a href="/api/export/requests" class="btn btn-secondary">Export CSV</a>
+        {% endif %}
+        {% if current_user.role in ('admin', 'recipient') %}
+          <button class="btn btn-primary" id="btn-new-request">+ Submit Blood Request</button>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="filter-bar">
+        <select id="r-status">
+          <option value="">All Statuses</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="fulfilled">Fulfilled</option>
+          <option value="rejected">Rejected</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+        <select id="r-urgency">
+          <option value="">All Urgencies</option>
+          <option value="critical">Critical</option>
+          <option value="urgent">Urgent</option>
+          <option value="standard">Standard</option>
+        </select>
+        <select id="r-bg">
+          <option value="">All Blood Groups</option>
+          {% for bg in blood_groups %}<option value="{{ bg }}">{{ bg }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Request / Patient</th>
+              <th>Group &amp; Comp.</th>
+              <th>Hospital &amp; City</th>
+              <th>Units</th>
+              <th>Urgency</th>
+              <th>Required By</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="req-tbody">
+            <tr><td colspan="8" class="empty-state"><span class="spinner"></span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Submit Request Modal -->
+{% if current_user.role in ('admin', 'recipient') %}
+<div class="modal-backdrop" id="req-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Submit Blood Request</h3>
+      <button class="modal-close" data-close-modal="req-modal">&times;</button>
+    </div>
+    <form id="req-form" novalidate>
+      <div class="modal-body">
+        <div id="req-feedback"></div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="rq-patient">Patient Name</label>
+            <input type="text" id="rq-patient" required placeholder="Patient full name" />
+          </div>
+          <div class="form-group">
+            <label for="rq-phone">Contact Phone</label>
+            <input type="tel" id="rq-phone" required value="{{ current_user.phone }}" />
+          </div>
+          <div class="form-group">
+            <label for="rq-bg">Blood Group Required</label>
+            <select id="rq-bg">{% for bg in blood_groups %}<option value="{{ bg }}">{{ bg }}</option>{% endfor %}</select>
+          </div>
+          <div class="form-group">
+            <label for="rq-comp">Component</label>
+            <select id="rq-comp">{% for c in components %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+          </div>
+          <div class="form-group">
+            <label for="rq-units">Units Needed</label>
+            <input type="number" id="rq-units" min="1" max="50" value="2" required />
+          </div>
+          <div class="form-group">
+            <label for="rq-urgency">Clinical Urgency</label>
+            <select id="rq-urgency">
+              <option value="critical">Critical (Immediate SNS Alert)</option>
+              <option value="urgent">Urgent (Within 24h SNS Alert)</option>
+              <option value="standard" selected>Standard (Scheduled)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="rq-hospital">Hospital Name</label>
+            <input type="text" id="rq-hospital" required value="{{ current_user.organization }}" />
+          </div>
+          <div class="form-group">
+            <label for="rq-city">City</label>
+            <input type="text" id="rq-city" required value="{{ current_user.city }}" />
+          </div>
+          <div class="form-group">
+            <label for="rq-date">Required By</label>
+            <input type="date" id="rq-date" required />
+          </div>
+          <div class="form-group full">
+            <label for="rq-notes">Clinical Notes</label>
+            <textarea id="rq-notes" placeholder="Ward/OT number, surgery reason, standby requirements..."></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="req-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Submit Request</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<!-- Smart Match Modal -->
+<div class="modal-backdrop" id="match-modal">
+  <div class="modal lg">
+    <div class="modal-header">
+      <h3 id="match-modal-title">Smart Compatible Matching</h3>
+      <button class="modal-close" data-close-modal="match-modal">&times;</button>
+    </div>
+    <div class="modal-body" id="match-modal-body">
+      <div class="empty-state"><span class="spinner"></span></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" data-close-modal="match-modal">Close</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ROLE = {{ current_user.role|tojson }};
+let cachedRequests = [];
+
+async function loadRequests() {
+  const params = new URLSearchParams();
+  const s = document.getElementById('r-status').value;
+  const u = document.getElementById('r-urgency').value;
+  const bg = document.getElementById('r-bg').value;
+  if (s) params.set('status', s);
+  if (u) params.set('urgency', u);
+  if (bg) params.set('blood_group', bg);
+
+  try {
+    const data = await BloodBridge.api(`/api/requests?${params.toString()}`);
+    cachedRequests = data.requests;
+    const tbody = document.getElementById('req-tbody');
+    if (!cachedRequests.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="empty-state"><strong>No blood requests found</strong></td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = cachedRequests.map((r) => {
+      const open = r.status === 'pending' || r.status === 'approved';
+      let actions = '';
+      if (ROLE === 'admin') {
+        actions = `
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            ${open ? `<button class="btn btn-teal btn-sm" onclick="openMatches('${BloodBridge.esc(r.request_id)}')">Match / Fulfill</button>` : ''}
+            ${r.status === 'pending' ? `<button class="btn btn-secondary btn-sm" onclick="reqAction('${BloodBridge.esc(r.request_id)}','approve')">Approve</button>` : ''}
+            ${open ? `<button class="btn btn-danger-outline btn-sm" onclick="rejectReq('${BloodBridge.esc(r.request_id)}')">Reject</button>` : ''}
+          </div>
+        `;
+      } else if (ROLE === 'donor') {
+        actions = `<button class="btn btn-teal btn-sm" onclick="reqAction('${BloodBridge.esc(r.request_id)}','volunteer')">Volunteer</button>`;
+      } else {
+        actions = `
+          <div style="display:flex;gap:5px;">
+            <button class="btn btn-secondary btn-sm" onclick="openMatches('${BloodBridge.esc(r.request_id)}')">Matches</button>
+            ${open ? `<button class="btn btn-danger-outline btn-sm" onclick="reqAction('${BloodBridge.esc(r.request_id)}','cancel')">Cancel</button>` : ''}
+          </div>
+        `;
+      }
+
+      return `
+        <tr>
+          <td>
+            <strong class="mono">${BloodBridge.esc(r.request_id)}</strong>
+            <div style="font-size:0.8rem;">${BloodBridge.esc(r.patient_name)}</div>
+          </td>
+          <td>
+            <span class="bg-badge">${BloodBridge.esc(r.blood_group)}</span>
+            <div style="font-size:0.75rem;color:var(--text-soft);margin-top:2px;">${BloodBridge.esc(r.component)}</div>
+          </td>
+          <td>
+            <strong>${BloodBridge.esc(r.hospital_name)}</strong>
+            <div style="font-size:0.75rem;color:var(--text-soft);">${BloodBridge.esc(r.city)}</div>
+          </td>
+          <td><strong>${r.units_fulfilled || 0}/${r.units_requested}</strong> u</td>
+          <td>${BloodBridge.statusBadge(r.urgency)}</td>
+          <td>${BloodBridge.formatDate(r.required_by)}</td>
+          <td>${BloodBridge.statusBadge(r.status)}</td>
+          <td>${actions}</td>
+        </tr>
+      `;
+    }).join('');
+  } catch (err) {
+    BloodBridge.toast(err.message, 'error');
+  }
+}
+
+async function openMatches(reqId) {
+  document.getElementById('match-modal-title').textContent = `Smart Match — ${reqId}`;
+  document.getElementById('match-modal-body').innerHTML = '<div class="empty-state"><span class="spinner"></span></div>';
+  BloodBridge.openModal('match-modal');
+  try {
+    const data = await BloodBridge.api(`/api/requests/${reqId}/matches`);
+    const unitRows = data.compatible_units.length
+      ? data.compatible_units.map((u) => `
+          <tr>
+            <td class="mono"><strong>${BloodBridge.esc(u.batch_number)}</strong></td>
+            <td><span class="bg-badge">${BloodBridge.esc(u.blood_group)}</span></td>
+            <td>${BloodBridge.esc(u.component)}</td>
+            <td><strong>${u.units}</strong> u</td>
+            <td>${BloodBridge.formatDate(u.expiry_date)}</td>
+            <td>${BloodBridge.esc(u.storage_location)}</td>
+            ${ROLE === 'admin' ? `<td><button class="btn btn-primary btn-sm" onclick="fulfillWithUnit('${BloodBridge.esc(reqId)}','${BloodBridge.esc(u.unit_id)}')">Allocate &amp; Fulfill</button></td>` : ''}
+          </tr>
+        `).join('')
+      : `<tr><td colspan="${ROLE === 'admin' ? 7 : 6}" class="empty-state">No compatible available batches right now. Consider alerting donors via SNS!</td></tr>`;
+
+    const donorCards = data.compatible_donors.length
+      ? data.compatible_donors.slice(0, 6).map((d) => `
+          <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div>
+              <strong>${BloodBridge.esc(d.full_name)}</strong>
+              <div style="font-size:0.76rem;color:var(--text-soft);">${BloodBridge.esc(d.city)} ${d.phone ? '· ' + BloodBridge.esc(d.phone) : ''}</div>
+            </div>
+            <span class="bg-badge">${BloodBridge.esc(d.blood_group)}</span>
+          </div>
+        `).join('')
+      : '<div class="empty-state">No eligible compatible donors currently available.</div>';
+
+    document.getElementById('match-modal-body').innerHTML = `
+      <div class="banner info" style="margin-bottom:16px;">
+        <div><strong>Target:</strong> <span class="mono">${BloodBridge.esc(data.target_blood_group)}</span> · Compatible donor groups: <span class="mono">${data.compatible_groups.join(', ')}</span></div>
+      </div>
+      <h4 style="margin:0 0 10px;">Compatible Inventory Batches (Exact Match + Soonest Expiry First)</h4>
+      <div class="table-wrap" style="border:1px solid var(--border);border-radius:10px;margin-bottom:18px;">
+        <table class="data-table">
+          <thead><tr><th>Batch</th><th>Group</th><th>Component</th><th>Units</th><th>Expiry</th><th>Location</th>${ROLE === 'admin' ? '<th></th>' : ''}</tr></thead>
+          <tbody>${unitRows}</tbody>
+        </table>
+      </div>
+      <h4 style="margin:0 0 10px;">Eligible Compatible Donors (${data.compatible_donors.length})</h4>
+      <div class="grid-2">${donorCards}</div>
+      ${ROLE === 'admin' ? `<div style="margin-top:16px;text-align:right;"><button class="btn btn-teal btn-sm" onclick="fulfillWithUnit('${BloodBridge.esc(reqId)}','')">Mark Fulfilled (External Source)</button></div>` : ''}
+    `;
+  } catch (err) {
+    document.getElementById('match-modal-body').innerHTML = `<div class="banner danger">${BloodBridge.esc(err.message)}</div>`;
+  }
+}
+
+async function fulfillWithUnit(reqId, unitId) {
+  try {
+    const res = await BloodBridge.api(`/api/requests/${reqId}/action`, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'fulfill', unit_id: unitId }),
+    });
+    BloodBridge.toast(res.low_stock_alert ? `${res.message} Low-stock SNS alert triggered!` : res.message);
+    BloodBridge.closeModal('match-modal');
+    loadRequests();
+  } catch (err) {
+    BloodBridge.toast(err.message, 'error');
+  }
+}
+
+async function reqAction(reqId, action) {
+  try {
+    const res = await BloodBridge.api(`/api/requests/${reqId}/action`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    });
+    BloodBridge.toast(res.message);
+    loadRequests();
+  } catch (err) {
+    BloodBridge.toast(err.message, 'error');
+  }
+}
+
+async function rejectReq(reqId) {
+  const reason = prompt('Reason for rejecting this request:', 'Insufficient compatible stock available.');
+  if (reason === null) return;
+  try {
+    const res = await BloodBridge.api(`/api/requests/${reqId}/action`, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'reject', reason }),
+    });
+    BloodBridge.toast(res.message, 'warning');
+    loadRequests();
+  } catch (err) {
+    BloodBridge.toast(err.message, 'error');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadRequests();
+  ['r-status', 'r-urgency', 'r-bg'].forEach((id) => {
+    document.getElementById(id).addEventListener('change', loadRequests);
+  });
+
+  const newBtn = document.getElementById('btn-new-request');
+  if (newBtn) {
+    document.getElementById('rq-date').value = new Date().toISOString().split('T')[0];
+    newBtn.addEventListener('click', () => BloodBridge.openModal('req-modal'));
+    if (new URLSearchParams(window.location.search).get('new') === '1') {
+      BloodBridge.openModal('req-modal');
+    }
+
+    document.getElementById('req-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!BloodBridge.validateForm(e.target, 'req-feedback')) return;
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      try {
+        const res = await BloodBridge.api('/api/requests', {
+          method: 'POST',
+          body: JSON.stringify({
+            patient_name: document.getElementById('rq-patient').value.trim(),
+            contact_phone: document.getElementById('rq-phone').value.trim(),
+            blood_group: document.getElementById('rq-bg').value,
+            component: document.getElementById('rq-comp').value,
+            units_requested: Number(document.getElementById('rq-units').value),
+            urgency: document.getElementById('rq-urgency').value,
+            hospital_name: document.getElementById('rq-hospital').value.trim(),
+            city: document.getElementById('rq-city').value.trim(),
+            required_by: document.getElementById('rq-date').value,
+            notes: document.getElementById('rq-notes').value.trim(),
+          }),
+        });
+        BloodBridge.toast(res.notification ? `${res.message} SNS alert logged.` : res.message);
+        BloodBridge.showFeedback('req-feedback', '', 'info');
+        BloodBridge.closeModal('req-modal');
+        document.getElementById('req-form').reset();
+        loadRequests();
+      } catch (err) {
+        BloodBridge.showFeedback('req-feedback', err.message, 'error');
+        BloodBridge.toast(err.message, 'error');
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  }
+});
+</script>
+{% endblock %}
